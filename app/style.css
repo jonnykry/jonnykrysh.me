@@ -1,0 +1,94 @@
+@font-face {
+  font-family: 'Heading fallback';
+  src: local('Arial'), local('Liberation Sans'), local('DejaVu Sans'), local('Roboto');
+  size-adjust: 76%;
+}
+
+body {
+  margin: 0;
+  background: #d1fae5;
+  font: 1rem/1.5 'Roboto Mono', monospace;
+  text-align: center;
+}
+
+main {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+h1 {
+  margin: 0;
+  font: 400 min(20vw, 4.5rem)/1 Staatliches, 'Heading fallback', sans-serif;
+  max-width: 100%;
+}
+
+h1 span { display: inline-block; }
+.space { width: 1rem; }
+
+.portrait {
+  box-sizing: border-box;
+  margin: 1.25rem 0;
+  object-fit: cover;
+  border: 2px solid #030712;
+  border-radius: 50%;
+}
+
+p { margin: 0 1.25rem 1.25rem; }
+a { color: #15803d; }
+a:hover { color: #14532d; }
+
+nav, #controls:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+#controls {
+  margin-top: .5rem;
+  padding: .75rem 0;
+  color: #52605b;
+  font-size: .875rem;
+}
+
+button {
+  font-size: .75rem;
+  cursor: pointer;
+  background: #16a34a;
+  border: 0;
+  padding: .5rem;
+  border-radius: .5rem;
+}
+
+button:hover { background: #22c55e; }
+button::before {
+  content: '';
+  display: block;
+  width: 1em;
+  height: 1em;
+  background: white;
+}
+
+.play::before { clip-path: polygon(15% 0, 100% 50%, 15% 100%); }
+.pause::before { background: linear-gradient(90deg, white 33%, transparent 33% 67%, white 67%); }
+.square::before { border-radius: 12%; }
+.repeat::before {
+  content: '↻';
+  background: none;
+  color: white;
+  line-height: 1;
+  transform: scale(1.4);
+}
+
+@media (min-width: 48rem) {
+  h1 { font-size: 8rem; }
+  .space { width: 1.5rem; }
+  nav { gap: 1.25rem; }
+  button { font-size: 1.25rem; }
+}
+
+@media (min-width: 80rem) {
+  h1 { font-size: 9rem; }
+}

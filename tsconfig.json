@@ -1,49 +1,12 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
-    "useDefineForClassFields": true,
-    "lib": [
-      "ES2020",
-      "DOM",
-      "DOM.Iterable",
-      "esnext"
-    ],
+    "target": "ES2022",
     "module": "ESNext",
-    "skipLibCheck": true,
-    "types": [
-      "bun-types"
-    ],
-    /* Bundler mode */
+    "moduleDetection": "force",
     "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-    "jsx": "preserve",
-    /* Linting */
     "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "allowJs": true,
-    "incremental": true,
-    "forceConsistentCasingInFileNames": true,
-    "esModuleInterop": true,
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ]
+    "noEmit": true,
+    "types": ["vite/client"]
   },
-  "include": [
-    "./app",
-    "./next-env.d.ts",
-    "./dist/types/**/*.ts",
-    ".next/types/**/*.ts",
-    "layouts/layout.tsx",
-    "dist/types/**/*.ts"
-  ],
-  "exclude": [
-    "node_modules"
-  ]
+  "include": ["app"]
 }
