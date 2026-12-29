@@ -1,36 +1,53 @@
 import { d, std, tgpu } from 'typegpu';
 
-// Record each dot relative to its word's center so the same buffer works
-// for a single line on desktop and two lines in portrait orientation.
+// Each particle carries a small piece of the original letter outline.
+const tile = 3;
+const resolution = 4;
+const rowHeight = 120;
+
 async function sampleName(name: string) {
   const font = '144px Staatliches, sans-serif';
   await document.fonts.load(font, name);
   const mask = document.createElement('canvas');
   const pen = mask.getContext('2d', { willReadFrequently: true })!;
-  const points = [];
-  let width = 0;
-  for (const [index, word] of name.toUpperCase().split(' ').entries()) {
-    pen.font = font;
+  const words = name.toUpperCase().split(' ');
+  pen.font = font;
+  const widest = Math.max(...words.map(word => pen.measureText(word).width));
+  const width = Math.ceil(widest / tile) * tile + 2 * tile;
+  mask.width = width * resolution;
+  mask.height = rowHeight * words.length * resolution;
+  pen.scale(resolution, resolution);
+  pen.font = font;
+  pen.textAlign = 'center';
+  for (const [index, word] of words.entries()) {
     const metrics = pen.measureText(word);
-    mask.width = Math.ceil(metrics.width);
-    mask.height = Math.ceil(metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent);
-    pen.font = font;
-    pen.fillText(word, 0, metrics.actualBoundingBoxAscent);
-    width = Math.max(width, mask.width);
-    const { data } = pen.getImageData(0, 0, mask.width, mask.height);
-    for (let y = 0; y < mask.height; y += 3) {
-      for (let x = 0; x < mask.width; x += 3) {
-        if (data[(y * mask.width + x) * 4 + 3] < 128) continue;
-        points.push(d.vec4f(x - mask.width / 2, y - mask.height / 2, index * 2 - 1, Math.random()));
-      }
+    const baseline = (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+    pen.fillText(word, width / 2, (index + .5) * rowHeight + baseline);
+  }
+
+  const { data } = pen.getImageData(0, 0, mask.width, mask.height);
+  const alpha = new Uint8Array(mask.width * mask.height);
+  const occupied = new Set<number>();
+  for (let i = 0; i < alpha.length; i++) {
+    alpha[i] = data[i * 4 + 3];
+    if (alpha[i]) {
+      const column = Math.floor((i % mask.width) / (tile * resolution));
+      const row = Math.floor(i / (mask.width * tile * resolution));
+      occupied.add(row * (width / tile) + column);
     }
   }
+  const points = [];
+  for (const index of occupied) {
+    const x = (index % (width / tile) + .5) * tile;
+    const y = (Math.floor(index / (width / tile)) + .5) * tile;
+    points.push(d.vec4f(x - width / 2, y % rowHeight - rowHeight / 2, y < rowHeight ? -1 : 1, Math.random()));
+  }
   if (!points.length) throw new Error('Unable to sample the heading');
-  return { points, width };
+  return { points, width, alpha };
 }
 
 export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
-  const { points, width } = await sampleName(name);
+  const { points, width, alpha } = await sampleName(name);
   const root = await tgpu.init();
   const context = root.configureContext({ canvas, alphaMode: 'premultiplied' });
   const homes = root.createReadonly(d.arrayOf(d.vec4f, points.length), points);
@@ -38,10 +55,18 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
   const offset = root.createUniform(d.vec2f);
   const animation = root.createUniform(d.vec2f);
   const pointer = root.createUniform(d.vec3f);
+  const texture = root.createTexture({
+    size: [width * resolution, 2 * rowHeight * resolution],
+    format: 'r8unorm',
+  }).$usage('sampled');
+  texture.write(alpha);
+  const mask = texture.createView();
+  const sampler = root.createSampler({ minFilter: 'linear', magFilter: 'linear' });
+  const varying = { light: d.f32, joined: d.f32, uv: d.vec2f, local: d.vec2f };
 
   const vertex = tgpu.vertexFn({
     in: { corner: d.builtin.vertexIndex, id: d.builtin.instanceIndex },
-    out: { position: d.builtin.position, light: d.f32 },
+    out: { position: d.builtin.position, ...varying },
   })(({ corner, id }) => {
     'use gpu';
     const dot = homes.$[id];
@@ -53,17 +78,21 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     const angle = seed * 6.2831853;
     const radius = 0.2 + 0.7 * std.fract(seed * 127.31);
     const delay = 0.32 * std.fract(seed * 53.7) + 0.14 * x / viewport.$.x;
-    const arrival = std.smoothstep(delay, delay + 0.54, t);
+    const arrival = std.smoothstep(delay, delay + 0.44, t);
     let spread = 1 - arrival;
     let size = std.smoothstep(delay, delay + 0.13, t);
+    let fill = std.smoothstep(delay + 0.44, delay + 0.54, t);
     let wave = d.f32(0);
     if (animation.$.y > 0.5) {
       size = 1;
-      spread = std.sin(t * 3.14159265) ** 2 * 0.7;
+      fill = 1 - std.smoothstep(0, 0.1, std.min(t, 1 - t));
+      const flight = std.clamp((t - 0.1) / 0.8, 0, 1);
+      spread = std.sin(flight * 3.14159265) ** 2 * 0.7;
       if (animation.$.y > 1.5) {
         spread = 0;
         const phase = x / viewport.$.x + y / viewport.$.y * 0.35 - t * 2.5 + 0.55;
         wave = std.cos(phase * 12) * (1 - std.smoothstep(0, 0.5, std.abs(phase)));
+        fill = 1 - std.smoothstep(0, 0.4, std.abs(wave));
       }
     }
     const dx = x - pointer.$.x;
@@ -72,23 +101,36 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     const twist = angle + 2.6 * spread;
     const px = x + std.cos(twist) * radius * spread * viewport.$.x + push * (dx + 14 * std.cos(angle));
     const py = y + std.sin(twist) * radius * spread * viewport.$.y + push * (dy + 14 * std.sin(angle)) + wave * 22 * scale;
-    const side = size * 2.72 * scale;
+    const joined = fill * (1 - std.smoothstep(0, 0.15, push));
+    const side = size * std.mix(2.4 + seed, d.f32(tile), joined) * scale;
     const u = d.f32(corner % 2) - 0.5;
     const v = d.f32(corner >= 2 ? 1 : 0) - 0.5;
     return {
       position: d.vec4f(2 * (px + u * side) / viewport.$.x - 1, 1 - 2 * (py + v * side) / viewport.$.y, 0, 1),
       light: std.min(1, spread + std.abs(wave) + push) * (0.55 + seed * 0.45),
+      joined,
+      local: d.vec2f(u, v),
+      uv: d.vec2f((dot.x + u * tile) / width + 0.5, (dot.y + v * tile) / (2 * rowHeight) + 0.5 + dot.z * 0.25),
     };
   });
 
-  const fragment = tgpu.fragmentFn({ in: { light: d.f32 }, out: d.vec4f })(({ light }) => {
+  const fragment = tgpu.fragmentFn({ in: varying, out: d.vec4f })(({ light, joined, local, uv }) => {
     'use gpu';
-    return d.vec4f(0.02, 0.17 + light * 0.59, 0.13 + light * 0.43, 1);
+    const ink = std.textureSample(mask.$, sampler.$, uv).x;
+    const drop = 1 - std.smoothstep(0.28, 0.5, std.length(local));
+    const opacity = std.mix(drop, ink, joined);
+    return d.vec4f(0.02 * opacity, (0.17 + light * 0.59) * opacity, (0.13 + light * 0.43) * opacity, opacity);
   });
   const pipeline = root.createRenderPipeline({
     vertex, fragment,
     primitive: { topology: 'triangle-strip' },
-    targets: { format: navigator.gpu.getPreferredCanvasFormat() },
+    targets: {
+      format: navigator.gpu.getPreferredCanvasFormat(),
+      blend: {
+        color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+        alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+      },
+    },
   });
   await pipeline.initAsync();
 
