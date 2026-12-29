@@ -15,11 +15,7 @@ function fallback(error?: unknown) {
 async function start() {
   if (!navigator.gpu) return fallback();
   const { createRenderer } = await import('./renderer');
-  const renderer = await createRenderer(
-    canvas,
-    document.querySelector('h1')!.textContent,
-    document.querySelector<HTMLImageElement>('.portrait')!,
-  );
+  const renderer = await createRenderer(canvas, document.querySelector('h1')!.textContent);
   if (!document.documentElement.classList.contains('loading')) {
     renderer.destroy();
     return fallback();
@@ -28,7 +24,7 @@ async function start() {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let effect = 'intro';
   let startTime = performance.now();
-  let duration = motion.matches ? 0 : 3800;
+  let duration = motion.matches ? 0 : 4600;
   let twistDirection = -1;
   let twistStart = 0;
   let twist = 0;
