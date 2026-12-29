@@ -9,8 +9,13 @@
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@webgpu/types": "^0.1.74",
     "oxlint": "^1.100.0",
     "typescript": "^7.1.2",
+    "unplugin-typegpu": "^0.12.9",
     "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "typegpu": "^0.12.12"
   }
 }

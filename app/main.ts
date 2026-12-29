@@ -1,84 +1,130 @@
-const heading = document.querySelector('h1')!;
-const controls = document.querySelector<HTMLElement>('#controls')!;
-const toggle = document.querySelector<HTMLButtonElement>('#toggle')!;
-const repeat = document.querySelector<HTMLButtonElement>('#repeat')!;
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const page = document.querySelector('main')!;
+const canvas = document.querySelector('canvas')!;
+const effects = document.querySelector<HTMLElement>('#effects')!;
+const links = document.querySelector('nav')!;
 
-const name = heading.textContent;
-heading.setAttribute('aria-label', name);
-const characters = Array.from(name, character => {
-  const span = document.createElement('span');
-  span.textContent = character;
-  if (character === ' ') span.className = 'space';
-  return span;
-});
-heading.replaceChildren(...characters);
-const letters = characters.filter(span => !span.className);
-
-const effects = [
-  { transform: 'translateY(-30px)', color: '#00c18e', stagger: 50 },
-  { transform: 'rotateY(180deg)', color: '#0bd968', stagger: 0 },
-  { transform: 'rotateX(180deg)', color: '#00c18e', stagger: 200, center: true },
-  { transform: 'rotate(-360deg)', color: '#0bd6d9', stagger: 200 },
-  { transform: 'translateY(25px) rotate(360deg)', color: '#0bd968', stagger: 200, center: true },
-  { transform: 'rotate(360deg)', color: '#0bd968', stagger: 200 },
-];
-
-let next = 0;
-let animations: Animation[] = [];
-let paused = false;
-
-function icon(button: HTMLButtonElement, shape: string, action: string) {
-  button.className = shape;
-  button.setAttribute('aria-label', `${action} name animation`);
+function fallback(error?: unknown) {
+  if (error) console.warn('WebGPU unavailable, using the original homepage.', error);
+  page.classList.remove('stage');
+  document.documentElement.classList.remove('loading');
+  links.hidden = false;
+  canvas.hidden = effects.hidden = true;
+  void import('./fallback');
 }
 
-function stop() {
-  for (const animation of animations) animation.cancel();
-  animations = [];
-  paused = false;
-  icon(toggle, 'play', 'Play');
-  icon(repeat, 'repeat', 'Repeat');
-}
-
-function play(loop: boolean) {
-  const effect = effects[next++ % effects.length];
-  animations = letters.map((letter, index) => {
-    const step = effect.center ? Math.abs(index - (letters.length - 1) / 2) : index;
-    return letter.animate([
-      { transform: 'none', color: '#1d1d1d' },
-      { transform: effect.transform, color: effect.color },
-    ], {
-      duration: 2000,
-      direction: 'alternate',
-      iterations: 2,
-      easing: 'ease-in-out',
-      delay: step * effect.stagger,
-    });
-  });
-  icon(toggle, 'pause', 'Pause');
-  icon(repeat, 'square', 'Stop');
-  // The last letter always has the longest delay, including center-out effects.
-  const last = animations[animations.length - 1];
-  last.onfinish = () => {
-    if (!animations.includes(last)) return;
-    if (loop) play(true);
-    else stop();
-  };
-}
-
-toggle.onclick = () => {
-  if (!animations.length) return play(false);
-  paused = !paused;
-  for (const animation of animations) {
-    if (animation.playState === 'finished') continue;
-    if (paused) animation.pause();
-    else animation.play();
+async function start() {
+  if (!navigator.gpu) return fallback();
+  const { createRenderer } = await import('./renderer');
+  const renderer = await createRenderer(canvas);
+  if (!document.documentElement.classList.contains('loading')) {
+    renderer.destroy();
+    return fallback();
   }
-  if (paused) icon(toggle, 'play', 'Resume');
-  else icon(toggle, 'pause', 'Pause');
-};
-repeat.onclick = () => animations.length ? stop() : play(true);
-controls.hidden = false;
-reducedMotion.onchange = () => { if (reducedMotion.matches) stop(); };
-if (!reducedMotion.matches) play(true);
+
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let effect = 'intro';
+  let startTime = performance.now();
+  let duration = motion.matches ? 0 : 4600;
+  let twistDirection = -1;
+  let twistStart = 0;
+  let twist = 0;
+  let frame = 0;
+  let pointer = [-1000, -1000];
+  let strength = 0;
+  let touching = false;
+  const events = new AbortController();
+  const options = { signal: events.signal };
+
+  function fail(error: unknown) {
+    if (events.signal.aborted) return;
+    events.abort();
+    canvasObserver.disconnect();
+    cancelAnimationFrame(frame);
+    renderer.destroy();
+    fallback(error);
+  }
+
+  function requestFrame() {
+    if (!frame && !events.signal.aborted) frame = requestAnimationFrame(draw);
+  }
+
+  function draw(now: number) {
+    frame = 0;
+    const progress = duration ? Math.min(1, Math.max(0, (now - startTime) / duration)) : 1;
+    if (effect === 'twist' && progress < 1) {
+      // Ease from the last visible turn to the new peak, then unwind.
+      const pulse = Math.sin(Math.PI * progress) ** 2;
+      twist = twistDirection * pulse + (progress < .5 ? twistStart * (1 - pulse) : 0);
+    } else {
+      twist = 0;
+    }
+    strength = touching ? 1 : strength * .84;
+    if (strength < .005) strength = 0;
+    try {
+      renderer.draw(effect, progress, pointer[0], pointer[1], strength, twist);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    if (progress === 1) {
+      links.hidden = effects.hidden = false;
+      effects.querySelector('[data-active]')?.removeAttribute('data-active');
+    }
+    if (progress < 1 || (!touching && strength)) requestFrame();
+  }
+
+  function resize() {
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    page.style.setProperty('--below-name', `${renderer.resize()}px`);
+    requestFrame();
+  }
+
+  // WebKit can initially report the default 300×150 canvas before applying
+  // the fullscreen styles. That correction doesn't trigger a window resize.
+  const canvasObserver = new ResizeObserver(resize);
+
+  effects.addEventListener('click', event => {
+    const button = (event.target as Element).closest('button');
+    if (!button) return;
+    effects.querySelector('[data-active]')?.removeAttribute('data-active');
+    button.setAttribute('data-active', '');
+    effect = button.dataset.effect!;
+    if (effect === 'twist') {
+      twistStart = twist;
+      twistDirection *= -1;
+    }
+    duration = effect === 'twist' ? 3600 : 1800;
+    startTime = performance.now();
+    requestFrame();
+  }, options);
+  function interact(event: PointerEvent) {
+    if (motion.matches) return;
+    touching = true;
+    pointer = [event.clientX, event.clientY];
+    requestFrame();
+  }
+  canvas.addEventListener('pointermove', interact, options);
+  canvas.addEventListener('pointerdown', interact, options);
+  for (const type of ['pointerleave', 'pointerup', 'pointercancel']) {
+    canvas.addEventListener(type, () => {
+      touching = false;
+      requestFrame();
+    }, options);
+  }
+  motion.addEventListener('change', () => {
+    duration = strength = 0;
+    touching = false;
+    requestFrame();
+  }, options);
+  window.addEventListener('pageshow', resize, options);
+  window.visualViewport?.addEventListener('resize', resize, options);
+  renderer.device.lost.then(fail);
+  renderer.device.addEventListener('uncapturederror', fail, options);
+  page.classList.add('stage');
+  links.hidden = true;
+  canvas.hidden = false;
+  canvasObserver.observe(canvas);
+  document.documentElement.classList.remove('loading');
+}
+
+start().catch(fallback);
