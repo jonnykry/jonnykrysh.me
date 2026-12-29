@@ -54,7 +54,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
   const homes = root.createReadonly(d.arrayOf(d.vec4f, points.length), points);
   const viewport = root.createUniform(d.vec4f);
   const offset = root.createUniform(d.vec2f);
-  const animation = root.createUniform(d.vec2f);
+  const animation = root.createUniform(d.vec3f);
   const pointer = root.createUniform(d.vec3f);
   const texture = root.createTexture({
     size: [width * resolution, 2 * rowHeight * resolution],
@@ -111,8 +111,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
         const rx = cx - viewport.$.x * 0.5;
         const ry = (cy - viewport.$.w) * aspect;
         const distance = std.sqrt(rx * rx + ry * ry) / scale;
-        const pulse = std.sin(t * 3.14159265) ** 2;
-        const turn = pulse * 5 * std.exp(-distance / 110);
+        const pulse = std.abs(animation.$.z);
+        const turn = animation.$.z * 5 * std.exp(-distance / 110);
         const shrink = 1 - 0.25 * std.smoothstep(0, 0.65, pulse);
         moveX = (rx * std.cos(turn) - ry * std.sin(turn)) * shrink - rx;
         moveY = ((rx * std.sin(turn) + ry * std.cos(turn)) * shrink - ry) / aspect;
@@ -182,8 +182,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
       offset.write(stacked ? d.vec2f(0, 58) : d.vec2f(width / 2 + 14, 0));
       return center + height * scale / 2 + Math.min(36, h * .05);
     },
-    draw(effect: string, progress: number, x: number, y: number, strength: number) {
-      animation.write(d.vec2f(progress, effects[effect as keyof typeof effects]));
+    draw(effect: string, progress: number, x: number, y: number, strength: number, twist: number) {
+      animation.write(d.vec3f(progress, effects[effect as keyof typeof effects], twist));
       pointer.write(d.vec3f(x, y, strength));
       pipeline.withColorAttachment({ view: context, clearValue: [0, 0, 0, 0] }).draw(4, points.length);
     },

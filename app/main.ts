@@ -25,6 +25,9 @@ async function start() {
   let effect = 'intro';
   let startTime = performance.now();
   let duration = motion.matches ? 0 : 2700;
+  let twistDirection = -1;
+  let twistStart = 0;
+  let twist = 0;
   let frame = 0;
   let pointer = [-1000, -1000];
   let strength = 0;
@@ -47,10 +50,17 @@ async function start() {
   function draw(now: number) {
     frame = 0;
     const progress = duration ? Math.min(1, Math.max(0, (now - startTime) / duration)) : 1;
+    if (effect === 'twist' && progress < 1) {
+      // Ease from the last visible turn to the new peak, then unwind.
+      const pulse = Math.sin(Math.PI * progress) ** 2;
+      twist = twistDirection * pulse + (progress < .5 ? twistStart * (1 - pulse) : 0);
+    } else {
+      twist = 0;
+    }
     strength = touching ? 1 : strength * .84;
     if (strength < .005) strength = 0;
     try {
-      renderer.draw(effect, progress, pointer[0], pointer[1], strength);
+      renderer.draw(effect, progress, pointer[0], pointer[1], strength, twist);
     } catch (error) {
       fail(error);
       return;
@@ -73,7 +83,11 @@ async function start() {
     effects.querySelector('[data-active]')?.removeAttribute('data-active');
     button.setAttribute('data-active', '');
     effect = button.dataset.effect!;
-    duration = 1800;
+    if (effect === 'twist') {
+      twistStart = twist;
+      twistDirection *= -1;
+    }
+    duration = effect === 'twist' ? 3600 : 1800;
     startTime = performance.now();
     requestFrame();
   }, options);
