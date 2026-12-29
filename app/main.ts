@@ -15,7 +15,7 @@ function fallback(error?: unknown) {
 async function start() {
   if (!navigator.gpu) return fallback();
   const { createRenderer } = await import('./renderer');
-  const renderer = await createRenderer(canvas, document.querySelector('h1')!.textContent);
+  const renderer = await createRenderer(canvas);
   if (!document.documentElement.classList.contains('loading')) {
     renderer.destroy();
     return fallback();

@@ -1,5 +1,5 @@
 import { d, std, tgpu } from 'typegpu';
-import { paintName, rowHeight, wordWidth as width } from './throwie';
+import { paintName, rowHeight, wordWidth as width } from './lettering';
 
 // Each particle carries a small piece of the original letter outline.
 const tile = 3;
@@ -8,13 +8,13 @@ const burstTime = 0.46;
 const trailCount = 160;
 const effects = { intro: 0, scatter: 1, ripple: 2, twist: 3, bounce: 4 };
 
-function sampleName(name: string) {
+function sampleName() {
   const mask = document.createElement('canvas');
   const pen = mask.getContext('2d', { willReadFrequently: true })!;
   mask.width = width * resolution;
   mask.height = rowHeight * 2 * resolution;
   pen.scale(resolution, resolution);
-  paintName(pen, name);
+  paintName(pen);
 
   const { data } = pen.getImageData(0, 0, mask.width, mask.height);
   const occupied = new Set<number>();
@@ -35,8 +35,8 @@ function sampleName(name: string) {
   return { points, pixels: new Uint8Array(data.buffer) };
 }
 
-export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
-  const { points, pixels } = sampleName(name);
+export async function createRenderer(canvas: HTMLCanvasElement) {
+  const { points, pixels } = sampleName();
   const root = await tgpu.init();
   const context = root.configureContext({ canvas, alphaMode: 'premultiplied' });
   const homes = root.createReadonly(d.arrayOf(d.vec4f, points.length), points);
@@ -168,7 +168,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     const red = std.mix(0.02, ink.r, joined);
     const green = std.mix(0.17 + light * 0.59, ink.g, joined);
     const blue = std.mix(0.13 + light * 0.43, ink.b, joined);
-    const tint = ripple.x * ink.g;
+    const tint = ripple.x * std.min(1, ink.g * 3.5);
     return d.vec4f(red * (1 - tint) * opacity, std.mix(green, 0.75, tint) * opacity,
       std.mix(blue, std.mix(1, 0.15, ripple.y), tint) * opacity, opacity);
   });
@@ -200,7 +200,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
       const scale = Math.max(.4, Math.min(1.85, w * .84 / (stacked ? width : width * 2 + 28), (h - spaceBelow - 20) / height));
       const center = Math.max(32, (h - spaceBelow) / 2);
       viewport.write(d.vec4f(w, h, scale, center));
-      offset.write(stacked ? d.vec2f(0, 57) : d.vec2f(width / 2 + 5, 0));
+      offset.write(stacked ? d.vec2f(0, 54) : d.vec2f(width / 2 + 5, 0));
       return center + height * scale / 2 + Math.min(36, h * .05);
     },
     draw(effect: string, progress: number, x: number, y: number, strength: number, twist: number) {
