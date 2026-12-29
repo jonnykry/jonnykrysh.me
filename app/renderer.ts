@@ -74,9 +74,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     'use gpu';
     const dot = homes.$[id];
     const scale = viewport.$.z;
-    // Let the J's hook hang slightly left of the K when the words are stacked.
-    const opticalShift = offset.$.y > 0 && dot.z < 0 ? -9 : 0;
-    const x = viewport.$.x * 0.5 + (dot.x + dot.z * offset.$.x + opticalShift) * scale;
+    const x = viewport.$.x * 0.5 + (dot.x + dot.z * offset.$.x) * scale;
     const y = viewport.$.w + (dot.y + dot.z * offset.$.y) * scale;
     const u = d.f32(corner % 2) - 0.5;
     const v = d.f32(corner >= 2 ? 1 : 0) - 0.5;
