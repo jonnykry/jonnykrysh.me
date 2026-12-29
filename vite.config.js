@@ -5,6 +5,6 @@ export default defineConfig({
   plugins: [typegpu()],
   build: {
     outDir: 'out',
-    rolldownOptions: { input: ['index.html', '404.html', 'type.html'] },
+    rolldownOptions: { input: ['index.html', '404.html'] },
   },
 });
