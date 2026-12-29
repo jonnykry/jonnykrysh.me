@@ -47,10 +47,12 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
   const texture = root.createTexture({
     size: [width * resolution, 2 * rowHeight * resolution],
     format: 'rgba8unorm',
-  }).$usage('sampled');
+    mipLevelCount: 8,
+  }).$usage('sampled', 'render');
   texture.write(pixels);
+  texture.generateMipmaps();
   const mask = texture.createView();
-  const sampler = root.createSampler({ minFilter: 'linear', magFilter: 'linear' });
+  const sampler = root.createSampler({ minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' });
   const varying = { light: d.f32, ripple: d.vec2f, joined: d.f32, uv: d.vec2f, local: d.vec2f, fade: d.f32 };
 
   const vertex = tgpu.vertexFn({
