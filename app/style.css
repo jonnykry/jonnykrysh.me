@@ -121,8 +121,19 @@ button::before {
   clip-path: inset(50%);
 }
 
-.stage .portrait, .stage p, .stage #controls { display: none; }
-.stage nav[hidden] { display: none; }
+.stage .portrait, .stage p:not(.tagline), .stage #controls { display: none; }
+.stage nav[hidden], .stage:has(#effects[hidden]) .tagline { display: none; }
+.stage .tagline {
+  position: relative;
+  color: var(--ink);
+  font-size: clamp(.875rem, 1.5vw, 1rem);
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+@media (max-width: 30rem) {
+  .stage .tagline br { display: none; }
+}
 .stage nav, #effects:not([hidden]) {
   position: relative;
   display: flex;
@@ -133,6 +144,16 @@ button::before {
   margin-top: 1rem;
   gap: 1.5rem;
   font-size: .9rem;
+}
+
+@media (max-width: 33rem) and (orientation: portrait) {
+  #effects:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    width: min(80vw, 19rem);
+    gap: .6rem;
+  }
+  #effects button { justify-content: center; }
 }
 
 .stage nav a {
@@ -172,7 +193,7 @@ button::before {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .stage nav, #effects:not([hidden]) { animation: reveal .35s ease-out; }
+  .stage .tagline, .stage nav, #effects:not([hidden]) { animation: reveal .35s ease-out; }
   @keyframes reveal {
     from { opacity: 0; transform: translateY(.5rem); }
   }

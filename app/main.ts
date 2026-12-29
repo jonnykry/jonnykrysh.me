@@ -22,7 +22,7 @@ async function start() {
   }
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let effect = 'replay';
+  let effect = 'intro';
   let startTime = performance.now();
   let duration = motion.matches ? 0 : 2700;
   let frame = 0;
@@ -73,7 +73,7 @@ async function start() {
     effects.querySelector('[data-active]')?.removeAttribute('data-active');
     button.setAttribute('data-active', '');
     effect = button.dataset.effect!;
-    duration = effect === 'replay' ? 2700 : 1800;
+    duration = 1800;
     startTime = performance.now();
     requestFrame();
   }, options);

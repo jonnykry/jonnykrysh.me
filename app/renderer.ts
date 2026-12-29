@@ -4,6 +4,7 @@ import { d, std, tgpu } from 'typegpu';
 const tile = 3;
 const resolution = 4;
 const rowHeight = 120;
+const effects = { intro: 0, scatter: 1, ripple: 2, twist: 3, bounce: 4 };
 
 async function sampleName(name: string) {
   const font = '144px Staatliches, sans-serif';
@@ -62,7 +63,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
   texture.write(alpha);
   const mask = texture.createView();
   const sampler = root.createSampler({ minFilter: 'linear', magFilter: 'linear' });
-  const varying = { light: d.f32, joined: d.f32, uv: d.vec2f, local: d.vec2f };
+  const varying = { light: d.f32, ripple: d.vec2f, joined: d.f32, uv: d.vec2f, local: d.vec2f };
 
   const vertex = tgpu.vertexFn({
     in: { corner: d.builtin.vertexIndex, id: d.builtin.instanceIndex },
@@ -73,6 +74,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     const scale = viewport.$.z;
     const x = viewport.$.x * 0.5 + (dot.x + dot.z * offset.$.x) * scale;
     const y = viewport.$.w + (dot.y + dot.z * offset.$.y) * scale;
+    const u = d.f32(corner % 2) - 0.5;
+    const v = d.f32(corner >= 2 ? 1 : 0) - 0.5;
     const t = animation.$.x;
     const seed = dot.w;
     const angle = seed * 6.2831853;
@@ -82,44 +85,71 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     let spread = 1 - arrival;
     let size = std.smoothstep(delay, delay + 0.13, t);
     let fill = std.smoothstep(delay + 0.44, delay + 0.54, t);
-    let wave = d.f32(0);
-    if (animation.$.y > 0.5) {
+    let moveX = d.f32(0);
+    let moveY = d.f32(0);
+    let ripple = d.vec2f(0);
+    const mode = animation.$.y;
+    const cx = x + u * tile * scale;
+    const cy = y + v * tile * scale;
+    if (mode > 0) {
       size = 1;
-      fill = 1 - std.smoothstep(0, 0.1, std.min(t, 1 - t));
-      const flight = std.clamp((t - 0.1) / 0.8, 0, 1);
-      spread = std.sin(flight * 3.14159265) ** 2 * 0.7;
-      if (animation.$.y > 1.5) {
-        spread = 0;
-        const phase = x / viewport.$.x + y / viewport.$.y * 0.35 - t * 2.5 + 0.55;
-        wave = std.cos(phase * 12) * (1 - std.smoothstep(0, 0.5, std.abs(phase)));
-        fill = 1 - std.smoothstep(0, 0.4, std.abs(wave));
+      fill = 1;
+      spread = 0;
+      if (mode === effects.scatter) {
+        fill = 1 - std.smoothstep(0, 0.1, std.min(t, 1 - t));
+        const flight = std.clamp((t - 0.1) / 0.8, 0, 1);
+        spread = std.sin(flight * 3.14159265) ** 2 * 0.7;
+      } else if (mode === effects.ripple) {
+        // Adjacent tiles share the same displacement and color at their edges.
+        const phase = cx / viewport.$.x + cy / viewport.$.y * 0.35 - t * 2.5 + 0.55;
+        const band = 1 - std.smoothstep(0.05, 0.48, std.abs(phase));
+        moveY = std.cos(phase * 12) * band * 22 * scale;
+        ripple = d.vec2f(band, std.smoothstep(-0.22, 0.18, phase));
+      } else if (mode === effects.twist) {
+        // Twist inside the name's aspect ratio to keep the tagline clear.
+        const aspect = offset.$.y > 0 ? 1.5 : 5.5;
+        const rx = cx - viewport.$.x * 0.5;
+        const ry = (cy - viewport.$.w) * aspect;
+        const distance = std.sqrt(rx * rx + ry * ry) / scale;
+        const pulse = std.sin(t * 3.14159265) ** 2;
+        const turn = pulse * 5 * std.exp(-distance / 110);
+        const shrink = 1 - 0.25 * std.smoothstep(0, 0.65, pulse);
+        moveX = (rx * std.cos(turn) - ry * std.sin(turn)) * shrink - rx;
+        moveY = ((rx * std.sin(turn) + ry * std.cos(turn)) * shrink - ry) / aspect;
+        ripple = d.vec2f(pulse, std.fract(distance / 160));
+      } else if (mode === effects.bounce) {
+        const localTime = std.clamp((t - 0.32 * cx / viewport.$.x) / 0.68, 0, 1);
+        const lift = std.abs(std.sin(localTime * 9.424778)) * (1 - localTime) ** 2;
+        moveY = -lift * std.min(76 * scale, viewport.$.w * 0.45);
+        ripple = d.vec2f(lift * 1.3, 0.9);
       }
     }
     const dx = x - pointer.$.x;
     const dy = y - pointer.$.y;
     const push = pointer.$.z * (1 - std.smoothstep(0, 74, std.sqrt(dx * dx + dy * dy)));
     const twist = angle + 2.6 * spread;
-    const px = x + std.cos(twist) * radius * spread * viewport.$.x + push * (dx + 14 * std.cos(angle));
-    const py = y + std.sin(twist) * radius * spread * viewport.$.y + push * (dy + 14 * std.sin(angle)) + wave * 22 * scale;
+    const px = x + std.cos(twist) * radius * spread * viewport.$.x + push * (dx + 14 * std.cos(angle)) + moveX;
+    const py = y + std.sin(twist) * radius * spread * viewport.$.y + push * (dy + 14 * std.sin(angle)) + moveY;
     const joined = fill * (1 - std.smoothstep(0, 0.15, push));
     const side = size * std.mix(2.4 + seed, d.f32(tile), joined) * scale;
-    const u = d.f32(corner % 2) - 0.5;
-    const v = d.f32(corner >= 2 ? 1 : 0) - 0.5;
     return {
       position: d.vec4f(2 * (px + u * side) / viewport.$.x - 1, 1 - 2 * (py + v * side) / viewport.$.y, 0, 1),
-      light: std.min(1, spread + std.abs(wave) + push) * (0.55 + seed * 0.45),
+      light: std.min(1, spread + push) * (0.55 + seed * 0.45),
+      ripple,
       joined,
       local: d.vec2f(u, v),
       uv: d.vec2f((dot.x + u * tile) / width + 0.5, (dot.y + v * tile) / (2 * rowHeight) + 0.5 + dot.z * 0.25),
     };
   });
 
-  const fragment = tgpu.fragmentFn({ in: varying, out: d.vec4f })(({ light, joined, local, uv }) => {
+  const fragment = tgpu.fragmentFn({ in: varying, out: d.vec4f })(({ light, ripple, joined, local, uv }) => {
     'use gpu';
     const ink = std.textureSample(mask.$, sampler.$, uv).x;
     const drop = 1 - std.smoothstep(0.28, 0.5, std.length(local));
     const opacity = std.mix(drop, ink, joined);
-    return d.vec4f(0.02 * opacity, (0.17 + light * 0.59) * opacity, (0.13 + light * 0.43) * opacity, opacity);
+    const green = std.mix(0.17 + light * 0.59, 0.76, ripple.x);
+    const blue = std.mix(0.13 + light * 0.43, std.mix(0.83, 0.32, ripple.y), ripple.x);
+    return d.vec4f(0.02 * opacity, green * opacity, blue * opacity, opacity);
   });
   const pipeline = root.createRenderPipeline({
     vertex, fragment,
@@ -145,14 +175,15 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
       canvas.height = Math.round(h * ratio);
       const stacked = h > w && w < 900;
       const height = stacked ? 218 : 104;
-      const scale = Math.min(1.85, w * .84 / (stacked ? width : width * 2 + 28), (h - 156) / height);
-      const center = (h - 144) / 2;
+      const spaceBelow = stacked && w <= 528 ? 280 : 208;
+      const scale = Math.max(.4, Math.min(1.85, w * .84 / (stacked ? width : width * 2 + 28), (h - spaceBelow - 20) / height));
+      const center = Math.max(32, (h - spaceBelow) / 2);
       viewport.write(d.vec4f(w, h, scale, center));
       offset.write(stacked ? d.vec2f(0, 58) : d.vec2f(width / 2 + 14, 0));
       return center + height * scale / 2 + Math.min(36, h * .05);
     },
     draw(effect: string, progress: number, x: number, y: number, strength: number) {
-      animation.write(d.vec2f(progress, effect === 'ripple' ? 2 : effect === 'scatter' ? 1 : 0));
+      animation.write(d.vec2f(progress, effects[effect as keyof typeof effects]));
       pointer.write(d.vec3f(x, y, strength));
       pipeline.withColorAttachment({ view: context, clearValue: [0, 0, 0, 0] }).draw(4, points.length);
     },
