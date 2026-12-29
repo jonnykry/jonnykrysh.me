@@ -12,8 +12,8 @@ export function paintName(pen: CanvasRenderingContext2D) {
     const path = new Path2D();
     path.addPath(new Path2D(outline), new DOMMatrix().scale(.1));
     pen.save();
-    pen.translate(3, 5);
-    pen.fillStyle = '#72cdb0';
+    pen.translate(5, 8);
+    pen.fillStyle = '#3eb791';
     pen.fill(path);
     pen.restore();
     pen.fillStyle = '#052d2b';
