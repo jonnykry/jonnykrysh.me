@@ -28,24 +28,12 @@ async function sampleName(name: string) {
     pen.fillText(word, width / 2, (index + .5) * rowHeight + baseline);
   }
 
-  function readAlpha() {
-    const { data } = pen.getImageData(0, 0, mask.width, mask.height);
-    const alpha = new Uint8Array(mask.width * mask.height);
-    for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
-    return alpha;
-  }
-  const original = readAlpha();
-  // Give the stacked J a cap aligned with the K below it.
-  const first = pen.measureText(words[0]);
-  const baseline = (rowHeight + first.actualBoundingBoxAscent - first.actualBoundingBoxDescent) / 2;
-  const left = (width - first.width) / 2;
-  pen.textAlign = 'left';
-  const j = pen.measureText('J');
-  pen.fillRect(left + 7, baseline - j.actualBoundingBoxAscent, j.actualBoundingBoxRight - 14, 16);
-  const stackedAlpha = readAlpha();
+  const { data } = pen.getImageData(0, 0, mask.width, mask.height);
+  const alpha = new Uint8Array(mask.width * mask.height);
   const occupied = new Set<number>();
-  for (let i = 0; i < stackedAlpha.length; i++) {
-    if (stackedAlpha[i]) {
+  for (let i = 0; i < alpha.length; i++) {
+    alpha[i] = data[i * 4 + 3];
+    if (alpha[i]) {
       const column = Math.floor((i % mask.width) / (tile * resolution));
       const row = Math.floor(i / (mask.width * tile * resolution));
       occupied.add(row * (width / tile) + column);
@@ -58,11 +46,11 @@ async function sampleName(name: string) {
     points.push(d.vec4f(x - width / 2, y % rowHeight - rowHeight / 2, y < rowHeight ? -1 : 1, Math.random()));
   }
   if (!points.length) throw new Error('Unable to sample the heading');
-  return { points, width, original, stackedAlpha };
+  return { points, width, alpha };
 }
 
 export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
-  const { points, width, original, stackedAlpha } = await sampleName(name);
+  const { points, width, alpha } = await sampleName(name);
   const root = await tgpu.init();
   const context = root.configureContext({ canvas, alphaMode: 'premultiplied' });
   const homes = root.createReadonly(d.arrayOf(d.vec4f, points.length), points);
@@ -74,7 +62,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     size: [width * resolution, 2 * rowHeight * resolution],
     format: 'r8unorm',
   }).$usage('sampled');
-  let wasStacked: boolean | undefined;
+  texture.write(alpha);
   const mask = texture.createView();
   const sampler = root.createSampler({ minFilter: 'linear', magFilter: 'linear' });
   const varying = { light: d.f32, ripple: d.vec2f, joined: d.f32, uv: d.vec2f, local: d.vec2f, fade: d.f32 };
@@ -218,10 +206,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
       canvas.width = Math.round(w * ratio);
       canvas.height = Math.round(h * ratio);
       const stacked = h > w && w < 900;
-      if (stacked !== wasStacked) {
-        texture.write(stacked ? stackedAlpha : original);
-        wasStacked = stacked;
-      }
       const height = stacked ? 218 : 104;
       const spaceBelow = stacked && w <= 528 ? 280 : 208;
       const scale = Math.max(.4, Math.min(1.85, w * .84 / (stacked ? width : width * 2 + 28), (h - spaceBelow - 20) / height));
