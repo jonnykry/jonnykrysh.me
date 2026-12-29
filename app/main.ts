@@ -117,6 +117,7 @@ async function start() {
     requestFrame();
   }, options);
   window.addEventListener('pageshow', resize, options);
+  window.visualViewport?.addEventListener('resize', resize, options);
   renderer.device.lost.then(fail);
   renderer.device.addEventListener('uncapturederror', fail, options);
   page.classList.add('stage');

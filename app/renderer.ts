@@ -3,7 +3,7 @@ import { lineSpacing, paintName, rowHeight, wordWidth as width } from './letteri
 
 // Each particle carries a small piece of the original letter outline.
 const tile = 3;
-const resolution = 4;
+const resolution = 6;
 const burstTime = 0.46;
 const trailCount = 160;
 const effects = { intro: 0, scatter: 1, ripple: 2, twist: 3, bounce: 4 };
@@ -193,7 +193,11 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
     resize() {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      const ratio = Math.min(devicePixelRatio, 2, root.device.limits.maxTextureDimension2D / Math.max(w, h));
+      // Canvas bitmaps don't re-render as vectors for pinch zoom on WebKit,
+      // so cover both the display density and up to 2× zoom with real pixels.
+      const zoom = Math.min(window.visualViewport?.scale ?? 1, 2);
+      const density = Math.min((devicePixelRatio || 1) * zoom, 6);
+      const ratio = Math.min(density, root.device.limits.maxTextureDimension2D / Math.max(w, h));
       canvas.width = Math.round(w * ratio);
       canvas.height = Math.round(h * ratio);
       const stacked = h > w && w < 900;
