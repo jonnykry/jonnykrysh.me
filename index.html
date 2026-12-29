@@ -7,16 +7,37 @@
     <meta name="google-site-verification" content="Z6gkGqIhfSVq8CAIaWuPPk9bygmylU3OucrKiORZlfs">
     <title>Jonny Krysh — Software Engineer</title>
     <link rel="icon" href="/favicon.ico">
+    <script>
+      if (navigator.gpu) {
+        document.documentElement.classList.add('loading');
+        setTimeout(() => document.documentElement.classList.remove('loading'), 4500);
+      }
+    </script>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Mono&amp;family=Staatliches&amp;display=swap">
     <link rel="stylesheet" href="/app/style.css">
     <script type="module" src="/app/main.ts"></script>
   </head>
   <body>
     <main>
+      <canvas hidden aria-hidden="true"></canvas>
       <h1>Jonny Krysh</h1>
       <img class="portrait" src="/app/jonny.webp" width="128" height="128" alt="A portrait of Jonny Krysh">
       <p>Software engineer with a keen eye for pixels<br>and a strong passion for web technologies</p>
       <p>Currently working @ Adobe</p>
+      <div id="effects" role="group" aria-label="Name effects" hidden>
+        <button data-effect="replay">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v5h5M3 9a7 7 0 1 1 1 5"/></svg>
+          Replay
+        </button>
+        <button data-effect="ripple">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 10Q5 0 10 10T19 10M1 15Q5 5 10 15T19 15"/></svg>
+          Ripple
+        </button>
+        <button data-effect="scatter">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v4m0 8v4M2 10h4m8 0h4M4 4l2 2m8 8 2 2M4 16l2-2m8-8 2-2"/></svg>
+          Scatter
+        </button>
+      </div>
       <nav aria-label="Contact and profiles">
         <a href="mailto:jonnykry93@gmail.com">E-mail</a>
         <a href="https://www.linkedin.com/in/jonnykry/" target="_blank" rel="noopener">LinkedIn</a>
