@@ -38,6 +38,7 @@ async function start() {
   function fail(error: unknown) {
     if (events.signal.aborted) return;
     events.abort();
+    canvasObserver.disconnect();
     cancelAnimationFrame(frame);
     renderer.destroy();
     fallback(error);
@@ -73,9 +74,14 @@ async function start() {
   }
 
   function resize() {
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
     page.style.setProperty('--below-name', `${renderer.resize()}px`);
     requestFrame();
   }
+
+  // WebKit can initially report the default 300×150 canvas before applying
+  // the fullscreen styles. That correction doesn't trigger a window resize.
+  const canvasObserver = new ResizeObserver(resize);
 
   effects.addEventListener('click', event => {
     const button = (event.target as Element).closest('button');
@@ -110,14 +116,13 @@ async function start() {
     touching = false;
     requestFrame();
   }, options);
-  window.addEventListener('resize', resize, options);
-  window.addEventListener('pageshow', requestFrame, options);
+  window.addEventListener('pageshow', resize, options);
   renderer.device.lost.then(fail);
   renderer.device.addEventListener('uncapturederror', fail, options);
   page.classList.add('stage');
   links.hidden = true;
   canvas.hidden = false;
-  resize();
+  canvasObserver.observe(canvas);
   document.documentElement.classList.remove('loading');
 }
 
