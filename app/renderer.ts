@@ -1,5 +1,5 @@
 import { d, std, tgpu } from 'typegpu';
-import { paintName, rowHeight, wordWidth as width } from './lettering';
+import { lineSpacing, paintName, rowHeight, wordWidth as width } from './lettering';
 
 // Each particle carries a small piece of the original letter outline.
 const tile = 3;
@@ -195,12 +195,12 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       canvas.width = Math.round(w * ratio);
       canvas.height = Math.round(h * ratio);
       const stacked = h > w && w < 900;
-      const height = stacked ? 218 : 104;
+      const height = (stacked ? 2 : 1) * lineSpacing - 10;
       const spaceBelow = stacked && w <= 528 ? 280 : 208;
       const scale = Math.max(.4, Math.min(1.85, w * .84 / (stacked ? width : width * 2 + 28), (h - spaceBelow - 20) / height));
       const center = Math.max(32, (h - spaceBelow) / 2);
       viewport.write(d.vec4f(w, h, scale, center));
-      offset.write(stacked ? d.vec2f(0, 54) : d.vec2f(width / 2 + 5, 0));
+      offset.write(stacked ? d.vec2f(0, lineSpacing / 2) : d.vec2f(width / 2 + 5, 0));
       return center + height * scale / 2 + Math.min(36, h * .05);
     },
     draw(effect: string, progress: number, x: number, y: number, strength: number, twist: number) {

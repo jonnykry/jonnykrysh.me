@@ -21,7 +21,7 @@
   <header>
     <button id="all" aria-pressed="true">All 25</button>
     <button id="saved" aria-pressed="false">Saved</button>
-    <button id="light" aria-pressed="true">3D glow</button>
+    <button id="shadow" aria-pressed="true">Shadow</button>
   </header>
   <main></main>
   <p hidden>Tap Save next to a typeface to compare it here.</p>
@@ -30,7 +30,7 @@
     const main = document.querySelector('main');
     const all = document.querySelector('#all');
     const saved = document.querySelector('#saved');
-    const light = document.querySelector('#light');
+    const shadow = document.querySelector('#shadow');
     const favorites = new Set(JSON.parse(localStorage.getItem('saved-types') || '[]'));
     function filter(onlySaved) {
       saved.textContent = `Saved (${favorites.size})`;
@@ -61,7 +61,6 @@
       };
       label.append(save);
       const link = document.createElement('a');
-      link.href = `./?type=${key}`;
       const action = document.createElement('small');
       action.textContent = 'Try animation ↗';
       const canvas = document.createElement('canvas');
@@ -71,15 +70,27 @@
       pen.scale(2, 2);
       link.append(canvas, action);
       item.append(label, link);
+      const custom = document.createElement('a');
+      if (key === 'unbounded') {
+        const alternative = document.createElement('small');
+        alternative.textContent = 'Compare custom K ↗';
+        custom.append(alternative);
+        item.append(custom);
+      }
       main.append(item);
       return () => {
         pen.clearRect(0, 0, wordWidth, rowHeight * 2);
-        paintName(pen, design, light.ariaPressed === 'false');
+        const enabled = shadow.ariaPressed === 'true';
+        link.href = `./?type=${key}${enabled ? '' : '&flat'}`;
+        custom.href = enabled ? './' : './?flat';
+        pen.save();
+        pen.translate(0, (rowHeight - design.pitch) / 2);
+        paintName(pen, design, enabled, design.pitch);
+        pen.restore();
       };
     });
-    light.onclick = () => {
-      light.ariaPressed = String(light.ariaPressed !== 'true');
-      light.textContent = light.ariaPressed === 'true' ? '3D glow' : 'Flat';
+    shadow.onclick = () => {
+      shadow.ariaPressed = String(shadow.ariaPressed !== 'true');
       draws.forEach(draw => draw());
     };
     filter(false);
