@@ -47,8 +47,28 @@ async function sampleName(name: string) {
   return { points, width, alpha };
 }
 
-export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
-  const { points, width, alpha } = await sampleName(name);
+const photoSize = 512;
+
+async function samplePortrait(image: HTMLImageElement) {
+  await image.decode();
+  const crop = document.createElement('canvas');
+  crop.width = crop.height = photoSize;
+  const ctx = crop.getContext('2d')!;
+  const side = Math.min(image.naturalWidth, image.naturalHeight);
+  ctx.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2,
+    side, side, 0, 0, photoSize, photoSize);
+  const { data } = ctx.getImageData(0, 0, photoSize, photoSize);
+  return Uint8Array.from({ length: photoSize ** 2 }, (_, i) => data[i * 4]);
+}
+
+export async function createRenderer(canvas: HTMLCanvasElement, name: string, image: HTMLImageElement) {
+  const [{ points, width, alpha }, portrait] = await Promise.all([sampleName(name), samplePortrait(image)]);
+  // Assign a complete square grid of photo fragments to random parts of the name.
+  const grid = Math.floor(Math.sqrt(points.length));
+  for (let i = points.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [points[i], points[j]] = [points[j], points[i]];
+  }
   const root = await tgpu.init();
   const context = root.configureContext({ canvas, alphaMode: 'premultiplied' });
   const homes = root.createReadonly(d.arrayOf(d.vec4f, points.length), points);
@@ -62,8 +82,11 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
   }).$usage('sampled');
   texture.write(alpha);
   const mask = texture.createView();
+  const photo = root.createTexture({ size: [photoSize, photoSize], format: 'r8unorm' }).$usage('sampled');
+  photo.write(portrait);
+  const face = photo.createView();
   const sampler = root.createSampler({ minFilter: 'linear', magFilter: 'linear' });
-  const varying = { light: d.f32, ripple: d.vec2f, joined: d.f32, uv: d.vec2f, local: d.vec2f };
+  const varying = { light: d.f32, ripple: d.vec2f, joined: d.f32, uv: d.vec2f, local: d.vec2f, photoUV: d.vec2f, dissolve: d.f32 };
 
   const vertex = tgpu.vertexFn({
     in: { corner: d.builtin.vertexIndex, id: d.builtin.instanceIndex },
@@ -80,21 +103,32 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     const seed = dot.w;
     const angle = seed * 6.2831853;
     const radius = 0.2 + 0.7 * std.fract(seed * 127.31);
-    const delay = 0.32 * std.fract(seed * 53.7) + 0.14 * x / viewport.$.x;
-    const arrival = std.smoothstep(delay, delay + 0.44, t);
-    let spread = 1 - arrival;
-    let size = std.smoothstep(delay, delay + 0.13, t);
-    let fill = std.smoothstep(delay + 0.44, delay + 0.54, t);
+    let spread = d.f32(0);
+    let fill = d.f32(1);
+    let dissolve = d.f32(1);
+    let photoUV = d.vec2f(0);
     let moveX = d.f32(0);
     let moveY = d.f32(0);
     let ripple = d.vec2f(0);
     const mode = animation.$.y;
     const cx = x + u * tile * scale;
     const cy = y + v * tile * scale;
-    if (mode > 0) {
-      size = 1;
-      fill = 1;
-      spread = 0;
+    if (mode === effects.intro && t < 1) {
+      const index = d.f32(id);
+      const column = index % grid;
+      const row = std.floor(index / grid);
+      photoUV = d.vec2f((column + u + 0.5) / grid, (row + v + 0.5) / grid);
+      const diameter = std.min(292, std.min(viewport.$.x, viewport.$.y) * 0.56);
+      const delay = 0.31 + 0.12 * seed + 0.12 * column / grid;
+      const travel = std.smoothstep(delay, delay + 0.36, t);
+      dissolve = std.smoothstep(delay, delay + 0.11, t);
+      fill = std.smoothstep(delay + 0.36, delay + 0.45, t);
+      spread = 0.28 * std.sin(travel * 3.14159265);
+      const startX = viewport.$.x * 0.5 + ((column + 0.5) / grid - 0.5) * diameter;
+      const startY = viewport.$.y * 0.5 + ((row + 0.5) / grid - 0.5) * diameter;
+      moveX = (startX - x) * (1 - travel);
+      moveY = (startY - y) * (1 - travel);
+    } else {
       if (mode === effects.scatter) {
         fill = 1 - std.smoothstep(0, 0.1, std.min(t, 1 - t));
         const flight = std.clamp((t - 0.1) / 0.8, 0, 1);
@@ -126,30 +160,41 @@ export async function createRenderer(canvas: HTMLCanvasElement, name: string) {
     }
     const dx = x - pointer.$.x;
     const dy = y - pointer.$.y;
-    const push = pointer.$.z * (1 - std.smoothstep(0, 74, std.sqrt(dx * dx + dy * dy)));
+    const push = dissolve * pointer.$.z * (1 - std.smoothstep(0, 74, std.sqrt(dx * dx + dy * dy)));
     const twist = angle + 2.6 * spread;
     const px = x + std.cos(twist) * radius * spread * viewport.$.x + push * (dx + 14 * std.cos(angle)) + moveX;
     const py = y + std.sin(twist) * radius * spread * viewport.$.y + push * (dy + 14 * std.sin(angle)) + moveY;
     const joined = fill * (1 - std.smoothstep(0, 0.15, push));
-    const side = size * std.mix(2.4 + seed, d.f32(tile), joined) * scale;
+    const photoTile = std.min(292, std.min(viewport.$.x, viewport.$.y) * 0.56) / grid;
+    const side = std.mix(photoTile, std.mix(2.4 + seed, d.f32(tile), joined) * scale, dissolve);
     return {
       position: d.vec4f(2 * (px + u * side) / viewport.$.x - 1, 1 - 2 * (py + v * side) / viewport.$.y, 0, 1),
       light: std.min(1, spread + push) * (0.55 + seed * 0.45),
       ripple,
       joined,
+      photoUV,
+      dissolve,
       local: d.vec2f(u, v),
       uv: d.vec2f((dot.x + u * tile) / width + 0.5, (dot.y + v * tile) / (2 * rowHeight) + 0.5 + dot.z * 0.25),
     };
   });
 
-  const fragment = tgpu.fragmentFn({ in: varying, out: d.vec4f })(({ light, ripple, joined, local, uv }) => {
+  const fragment = tgpu.fragmentFn({ in: varying, out: d.vec4f })(({ light, ripple, joined, local, uv, photoUV, dissolve }) => {
     'use gpu';
     const ink = std.textureSample(mask.$, sampler.$, uv).x;
     const drop = 1 - std.smoothstep(0.28, 0.5, std.length(local));
     const opacity = std.mix(drop, ink, joined);
     const green = std.mix(0.17 + light * 0.59, 0.76, ripple.x);
     const blue = std.mix(0.13 + light * 0.43, std.mix(0.83, 0.32, ripple.y), ripple.x);
-    return d.vec4f(0.02 * opacity, green * opacity, blue * opacity, opacity);
+    const letter = d.vec4f(0.02 * opacity, green * opacity, blue * opacity, opacity);
+    if (dissolve < 1) {
+      const gray = std.textureSampleLevel(face.$, sampler.$, photoUV, 0).x;
+      const distance = std.length(d.vec2f(photoUV.x - 0.5, photoUV.y - 0.5));
+      const coverage = (1 - std.smoothstep(0.495, 0.5, distance)) * std.smoothstep(0, 0.1, animation.$.x);
+      const shade = gray * coverage;
+      return std.mix(d.vec4f(shade, shade, shade, coverage), letter, dissolve);
+    }
+    return letter;
   });
   const pipeline = root.createRenderPipeline({
     vertex, fragment,
